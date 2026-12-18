@@ -272,6 +272,9 @@
                                 channel
                             />
                         {/each}
+                        {#if $data.topChannels.slice(0, shownChannels).some((channel) => channel.fromActivity)}
+                            <p class="note">A deleted-channel isn't in your package, so it was most likely deleted. Its messages are counted from your activity, which leaves out replies, so the real count can be higher.</p>
+                        {/if}
                     </Leaderboard>
                 </Card>
 
@@ -286,6 +289,9 @@
                                     server
                                 />
                             {/each}
+                            {#if $data.topGuilds.slice(0, shownGuilds).some((guild) => guild.fromActivity)}
+                                <p class="note">An Unknown server isn't in your package: you left it or it was deleted. The messages of its deleted channels are counted from your activity, which leaves out replies, so the real count can be higher.</p>
+                            {/if}
                         </Leaderboard>
                     </Card>
                 {/if}
@@ -372,6 +378,10 @@
 
         .hint {
             color: #f9a825;
+        }
+
+        .note {
+            color: #b9bbbe;
         }
 
         .share {

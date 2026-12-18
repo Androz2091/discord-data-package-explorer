@@ -162,7 +162,7 @@ const messagesPerDay = (messages) => {
     return messages.length / Math.max(1, (last - first) / 86400000);
 };
 
-const readAnalyticsFile = (file) => {
+const readAnalyticsFile = (file, exportedChannels) => {
     return new Promise((resolve, reject) => {
         if (!file) return resolve({});
         const eventsOccurrences = {};
@@ -189,6 +189,26 @@ const readAnalyticsFile = (file) => {
         // the message in the package. Chunks cut lines anywhere, so a line is read once the next chunk ends it.
         const sentZones = new Map();
         const zoneNames = [];
+        // Exports repeat some of these lines word for word, so a message counts once, by its ID.
+        const sentIDs = new Set();
+        let sentCount = 0;
+        // The channels the package lacks, most likely deleted, are known only from these events.
+        const missingChannels = new Map();
+        const readSentMessage = (line, zone) => {
+            const id = line.match(/"message_id":"(\d+)"/);
+            if (id && sentIDs.has(id[1])) return;
+            if (id) sentIDs.add(id[1]);
+            sentCount++;
+            const channel = line.match(/"channel":"(\d+)"/);
+            if (!id || !channel || exportedChannels.has(channel[1])) return;
+            let missing = missingChannels.get(channel[1]);
+            if (!missing) {
+                const server = line.match(/"server":"(\d+)"/);
+                missing = { serverID: server && server[1], messages: [] };
+                missingChannels.set(channel[1], missing);
+            }
+            missing.messages.push({ time: getCreatedTimestamp(id[1]), zone });
+        };
         let lineCarry = '';
         decoder.ondata = (str, final) => {
             const text = carry + str;
@@ -208,11 +228,13 @@ const readAnalyticsFile = (file) => {
                 const line = lines.slice(lines.lastIndexOf('\n', at) + 1, end === -1 ? lines.length : end);
                 const zone = line.match(/"time_zone":"([^"]+)"/);
                 const timestamp = line.match(/"timestamp":"\\"([^"\\]+)\\""/);
-                if (zone && timestamp) {
-                    let zoneIndex = zoneNames.indexOf(zone[1]);
+                let zoneIndex;
+                if (zone) {
+                    zoneIndex = zoneNames.indexOf(zone[1]);
                     if (zoneIndex === -1) zoneIndex = zoneNames.push(zone[1]) - 1;
-                    sentZones.set(Math.floor(Date.parse(timestamp[1]) / 1000), zoneIndex);
+                    if (timestamp) sentZones.set(Math.floor(Date.parse(timestamp[1]) / 1000), zoneIndex);
                 }
+                readSentMessage(line, zoneIndex);
                 at = end === -1 ? -1 : lines.indexOf(SENT_MESSAGE_EVENT, end);
             }
             lineCarry = lines.slice(whole);
@@ -224,10 +246,11 @@ const readAnalyticsFile = (file) => {
                     joinCallCount: eventsOccurrences.joinCall,
                     addReactionCount: eventsOccurrences.addReaction,
                     messageEditedCount: eventsOccurrences.messageEdited,
-                    sendMessageCount: eventsOccurrences.sendMessage,
+                    sendMessageCount: sentCount,
                     slashCommandUsedCount: eventsOccurrences.slashCommandUsed,
                     sentZones,
-                    zoneNames
+                    zoneNames,
+                    missingChannels: [...missingChannels.values()]
                 });
             }
         };
@@ -425,20 +448,6 @@ export const extractData = async (files) => {
 
     extractedData.channelCount = channels.filter(c => !c.isDM).length;
     extractedData.dmChannelCount = channels.length - extractedData.channelCount;
-    extractedData.topChannels = channels.filter(c => c.data && c.data.guild).sort((a, b) => b.messages.length - a.messages.length).slice(0, TOP_KEPT).map((channel) => ({
-        name: channel.name,
-        messageCount: channel.messages.length,
-        guildName: channel.data.guild.name
-    }));
-    // A channel Discord no longer describes has no `guild`, so its messages count for no server.
-    const guilds = new Map();
-    for (const channel of channels) {
-        if (!channel.data.guild) continue;
-        const guild = guilds.get(channel.data.guild.id) || { name: channel.data.guild.name, messageCount: 0 };
-        guild.messageCount += channel.messages.length;
-        guilds.set(channel.data.guild.id, guild);
-    }
-    extractedData.topGuilds = [...guilds.values()].sort((a, b) => b.messageCount - a.messageCount).slice(0, TOP_KEPT);
     extractedData.characterCount = channels.map((channel) => channel.messages).flat().map((message) => message.length).reduce((p, c) => p + c);
 
     console.log(`[debug] ${channels.length} channels loaded.`);
@@ -446,8 +455,9 @@ export const extractData = async (files) => {
     console.log('[debug] Loading guilds...');
     loadTask.set('Loading joined servers...');
 
+    let guildIndex = {};
     if (serversFolder) {
-        const guildIndex = JSON.parse(await readFile(`${serversFolder}/index.json`));
+        guildIndex = JSON.parse(await readFile(`${serversFolder}/index.json`));
         extractedData.guildCount = Object.keys(guildIndex).length;
     }
 
@@ -505,24 +515,55 @@ export const extractData = async (files) => {
     const activityFile = analyticsFile || reportingFile;
     console.log('[debug] Found activity file:', activityFile && activityFile.name);
 
-    const statistics = await readAnalyticsFile(activityFile);
+    const statistics = await readAnalyticsFile(activityFile, new Set(channelsIDs));
+    const missingChannels = statistics.missingChannels || [];
 
     const zoneHours = (statistics.zoneNames || []).map(zoneHourReader);
     extractedData.hoursValues = new Array(24).fill(0);
     const years = extractedData.messageCountPerYear;
+    const countMessage = (time, zone) => {
+        const year = new Date(time).getUTCFullYear();
+        years[year] = (years[year] || 0) + 1;
+        const readHour = zone === undefined ? null : zoneHours[zone];
+        extractedData.hoursValues[readHour ? readHour(time) : new Date(time).getHours()]++;
+    };
     for (const channel of channels) {
         for (const message of channel.messages) {
             const time = parseTimestamp(message.timestamp);
             if (Number.isNaN(time)) continue;
-            const year = new Date(time).getUTCFullYear();
-            years[year] = (years[year] || 0) + 1;
             const second = Math.floor(time / 1000);
             // An event's second can be one off its message's.
-            const zone = statistics.sentZones && (statistics.sentZones.get(second) ?? statistics.sentZones.get(second - 1) ?? statistics.sentZones.get(second + 1));
-            const readHour = zone === undefined ? null : zoneHours[zone];
-            extractedData.hoursValues[readHour ? readHour(time) : new Date(time).getHours()]++;
+            countMessage(time, statistics.sentZones && (statistics.sentZones.get(second) ?? statistics.sentZones.get(second - 1) ?? statistics.sentZones.get(second + 1)));
         }
     }
+    for (const { messages } of missingChannels) {
+        for (const message of messages) countMessage(message.time, message.zone);
+    }
+
+    const topChannels = channels.filter(c => c.data && c.data.guild).map((channel) => ({
+        name: channel.name,
+        messageCount: channel.messages.length,
+        guildName: channel.data.guild.name
+    }));
+    // A channel Discord no longer describes has no `guild`, so its messages count for no server.
+    const guilds = new Map();
+    for (const channel of channels) {
+        if (!channel.data.guild) continue;
+        const guild = guilds.get(channel.data.guild.id) || { name: channel.data.guild.name, messageCount: 0 };
+        guild.messageCount += channel.messages.length;
+        guilds.set(channel.data.guild.id, guild);
+    }
+    // A missing channel of a server shows as `deleted-channel`, and a server missing from the package too, one
+    // the user left or that was deleted, as "Unknown server". Those of a DM or a group count only in the totals.
+    for (const { serverID, messages } of missingChannels) {
+        if (!serverID) continue;
+        const guild = guilds.get(serverID) || (guildIndex[serverID] ? { name: guildIndex[serverID], messageCount: 0 } : { name: 'Unknown server', messageCount: 0, fromActivity: true });
+        guild.messageCount += messages.length;
+        guilds.set(serverID, guild);
+        topChannels.push({ name: 'deleted-channel', messageCount: messages.length, guildName: guild.name, fromActivity: true });
+    }
+    extractedData.topChannels = topChannels.sort((a, b) => b.messageCount - a.messageCount).slice(0, TOP_KEPT);
+    extractedData.topGuilds = [...guilds.values()].sort((a, b) => b.messageCount - a.messageCount).slice(0, TOP_KEPT);
     // A year without a message still shows, as a gap in the chart.
     const yearsWithMessages = Object.keys(years).map(Number);
     for (let year = Math.min(...yearsWithMessages); year < Math.max(...yearsWithMessages); year++) years[year] = years[year] || 0;
