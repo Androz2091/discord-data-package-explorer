@@ -6,7 +6,6 @@
         "joinCall",
         "addReaction",
         "messageEdited",
-        "sendMessage",
         "slashCommandUsed"
     ],
     "eventList": [
