@@ -234,6 +234,25 @@
                         explanation="{ $data.guildCount > 0 ? `That's ~${Math.round($data.channelCount / $data.guildCount)} per guild!` : '' }"
                     />
                 </Card>
+                <!-- The visitor has their package at hand, so the link goes straight to where Dumpus opens one. -->
+                {#if !demo}
+                    <Card name="dumpus">
+                        <div class="dumpus">
+                            <div>
+                                <h1>There's more in your package</h1>
+                                <p>Dumpus is DDPE's successor, free and by the same author. Open the same <code>package.zip</code> in it to see:</p>
+                                <ul>
+                                    <li>your last 4 weeks, 6 months or year, not only the total</li>
+                                    <li>a page for each friend, group and server</li>
+                                    <li>who you call the most</li>
+                                </ul>
+                                <a class="dumpus-open" href="https://web.dumpus.app/onboarding/access/file/" target="_blank" data-umami-event="dumpus-stats">Open my package in Dumpus</a>
+                                <p class="note">In your browser, or in the app for <a href="https://dumpus.app" target="_blank" data-umami-event="dumpus-stats-app">iOS and Android</a>.</p>
+                            </div>
+                            <img src="/dumpus.webp" alt="Two pages of Dumpus: your stats at a glance, and a friend's page" width="500" height="330" loading="lazy">
+                        </div>
+                    </Card>
+                {/if}
                 <Card name="top-users">
                     <Leaderboard title="Top Users" description="The users you chat the most with!" more={$data.topDMs.length > shownDMs ? showMoreDMs : null}>
                         {#if $data.lookupsFailed}
@@ -410,6 +429,35 @@
             fill: none;
         }
 
+        .dumpus {
+            display: flex;
+            align-items: center;
+            justify-content: space-evenly;
+            gap: 20px;
+        }
+
+        .dumpus li {
+            margin: 6px 0;
+        }
+
+        /* `main.css` colors every link. */
+        .dumpus-open {
+            display: inline-block;
+            padding: 0.75rem 1.25rem;
+            border-radius: 5px;
+            background-color: #7dd3fc;
+            color: #020617 !important;
+            font-weight: 600;
+        }
+
+        /* Down to the card's edge, where the picture's pages are cut. */
+        .dumpus img {
+            align-self: flex-end;
+            max-width: 100%;
+            height: auto;
+            margin-bottom: -20px;
+        }
+
         .cards {
             display: grid;
             grid-gap: 10px;
@@ -440,6 +488,16 @@
             background-color: #373c42;
             background-size: contain;
             cursor: pointer;
+        }
+
+        @media (max-width: 1000px) {
+            .dumpus {
+                flex-direction: column;
+            }
+
+            .dumpus img {
+                align-self: center;
+            }
         }
 
         @media (min-width: 600px) {

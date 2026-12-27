@@ -11,6 +11,8 @@
         background-color: #202225;
         border-radius: 10px;
         padding: 20px;
+        /* A chart is drawn wider than a phone: without this, every card is as wide as it. */
+        min-width: 0;
     }
     @media (min-width: 600px) {
         .card.first {
@@ -22,6 +24,9 @@
         .card.third {
             grid-column: 1 / 6;
             grid-row: 2 / 3;
+        }
+        .card.dumpus {
+            grid-column: 1 / 12;
         }
         .card.top-users {
             grid-column: 1 / 6;

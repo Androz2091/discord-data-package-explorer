@@ -54,7 +54,7 @@ DDPE is where it started, and it stays free and open source. [Dumpus](https://du
 | | DDPE | Dumpus |
 | --- | --- | --- |
 | Where | In your browser | iOS, Android, desktop and the web |
-| Your package | Read on your device, never uploaded | Read on Dumpus's server, from the link in Discord's email |
+| Your package | Read on your device, never uploaded | Read on Dumpus's server from the link in Discord's email, or on your device from the file |
 | Your stats | Totals, top users, channels, servers and words, your hours, share cards | All of that, plus a page for each DM and group DM, who you call, and the last 4 weeks, 6 months or year |
 | Between visits | Kept in this browser | Kept on your device, with as many packages as you like |
 
